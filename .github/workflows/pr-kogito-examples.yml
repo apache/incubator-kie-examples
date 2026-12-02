@@ -61,11 +61,38 @@ jobs:
         with:
           repository: apache/incubator-kie
           path: incubator-kie
+          fetch-depth: 0
 
-      - name: 'SETUP :: Checkout incubator-kie-examples'
+      - name: 'SETUP :: Check for companion PR in incubator-kie'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTHOR="${{ github.event.pull_request.head.user.login || github.actor }}"
+          BRANCH="${{ github.head_ref }}"
+          echo "Checking for companion PR from author '$AUTHOR' and branch '$BRANCH' in apache/incubator-kie..."
+          if [ -n "$BRANCH" ]; then
+            PR_NUMBER=$(gh api "repos/apache/incubator-kie/pulls?head=${AUTHOR}:${BRANCH}&state=open" --jq '.[0].number' 2>/dev/null || true)
+            if [ -z "$PR_NUMBER" ] || [ "$PR_NUMBER" = "null" ]; then
+              PR_NUMBER=$(gh api "repos/apache/incubator-kie/pulls?head=apache:${BRANCH}&state=open" --jq '.[0].number' 2>/dev/null || true)
+            fi
+            if [ -n "$PR_NUMBER" ] && [ "$PR_NUMBER" != "null" ]; then
+              echo "Found companion PR #$PR_NUMBER in apache/incubator-kie. Checking out..."
+              cd incubator-kie
+              git fetch origin pull/$PR_NUMBER/head:companion-pr-$PR_NUMBER
+              git checkout companion-pr-$PR_NUMBER
+              echo "Checked out companion PR #$PR_NUMBER at commit $(git rev-parse HEAD)"
+              cd ..
+            else
+              echo "No companion PR found. Using default branch of apache/incubator-kie."
+            fi
+          else
+            echo "Not a pull request event or branch is empty. Using default branch of apache/incubator-kie."
+          fi
+
+      - name: 'SETUP :: Checkout incubator-kie-kogito-examples'
         uses: actions/checkout@v7
         with:
-          repository: apache/incubator-kie-examples
           path: incubator-kie-examples
 
       - name: 'SETUP :: Java 17'

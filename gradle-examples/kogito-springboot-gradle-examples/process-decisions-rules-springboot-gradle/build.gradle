@@ -43,6 +43,7 @@ dependencies {
   implementation("org.jbpm:jbpm-spring-boot-starter")
   implementation("org.drools:drools-decisions-spring-boot-starter")
   testImplementation("org.junit.jupiter:junit-jupiter:${junitVersion}")
+  testRuntimeOnly("org.junit.platform:junit-platform-launcher")
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("io.rest-assured:rest-assured")
   developmentOnly 'org.springframework.boot:spring-boot-devtools'
