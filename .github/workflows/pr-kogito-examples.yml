@@ -123,12 +123,12 @@ jobs:
 
       - name: 'BUILD :: Install incubator-kie snapshot'
         shell: bash
-        run: mvn --batch-mode --no-transfer-progress -DskipTests -DskipITs -Denforcer.skip=true -Dcheckstyle.skip=true -Dformatter.skip=true -Darchunit.skip=true install -f incubator-kie/pom.xml
+        run: mvn --batch-mode --no-transfer-progress -DskipTests -DskipITs -Dinvoker.skip=true -Denforcer.skip=true -Dcheckstyle.skip=true -Dformatter.skip=true -Darchunit.skip=true install -f incubator-kie/pom.xml
 
       - name: 'BUILD :: ${{ matrix.examples-subfolder }}'
         shell: bash
         run: |
-          mvn --batch-mode --no-transfer-progress -fae -pl :kogito-examples -am install -DskipTests -DskipITs -Denforcer.skip=true -f incubator-kie-examples/pom.xml
+          mvn --batch-mode --no-transfer-progress -fae -pl :kogito-examples -am install -DskipTests -DskipITs -Dinvoker.skip=true -Denforcer.skip=true -f incubator-kie-examples/pom.xml
           mvn --batch-mode --no-transfer-progress -fae -f incubator-kie-examples/${{ matrix.examples-subfolder }}/pom.xml install dependency:tree -DoutputFile=mvn_dependency_tree_${{ matrix.examples-subfolder }}_ubuntu-latest.txt
 
       - name: 'REPORT :: Upload dependency trees'
