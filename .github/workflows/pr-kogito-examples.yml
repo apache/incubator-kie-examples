@@ -62,7 +62,7 @@ jobs:
           repository: apache/incubator-kie
           path: incubator-kie
 
-      - name: 'SETUP :: Checkout incubator-kie-kogito-examples'
+      - name: 'SETUP :: Checkout incubator-kie-examples'
         uses: actions/checkout@v7
         with:
           path: incubator-kie-examples
