@@ -131,10 +131,13 @@ Finally, to send the mail you need to set up these properties with proper values
  ```
 quarkus.mailer.host=smtp.gmail.com
 quarkus.mailer.port=587
+quarkus.mailer.start-tls=REQUIRED
+quarkus.mailer.auth-methods=DIGEST-MD5 CRAM-SHA256 CRAM-SHA1 CRAM-MD5 PLAIN LOGIN
 quarkus.mailer.username=
 quarkus.mailer.password=
-quarkus.mailer.ssl=true
 ```
+Port 587 uses STARTTLS. For a TLS connection from the start, use port 465 with `quarkus.mailer.tls=true` instead. With Gmail, the password is an app password, which needs 2-Step Verification on the Google account; see the Gmail section of the [Quarkus mailer guide](https://quarkus.io/guides/mailer-reference).
+
 You need to have Kafka cluster installed and available over the network. Refer to [Kafka Apache site](https://kafka.apache.org/quickstart) to more information about how to install.
 
 Once Kafka is up and running you can build this project with `-Pnotification` to enable additional required dependencies during the build. 
