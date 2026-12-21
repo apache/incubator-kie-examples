@@ -49,6 +49,7 @@
         </div>
         <h1>Travels</h1>
     </div>
+    <p id="bookingStatus" role="status"></p>
     <div class="row">
         <div class="col-md-12">
 
@@ -77,6 +78,8 @@
 <script>
     const graphql = '{config:property('kogito.dataindex.http.url') or 'http://localhost:8180'}/graphql';
     const userFilter = "?user=jdoe";
+    let pendingBooking;
+    let latestLoad = 0;
 
     $(function () {
         $.ajaxSetup({
@@ -112,7 +115,16 @@
                if(jsonObject.type === 'connection_ack'){
                    ws.send('{"id" : "2", "type" : "start", "payload" : { "query" : "subscription { TravelsUpdated { id, traveller { lastName, firstName, email, nationality, passportNumber } trip { city, country, begin, end, visaRequired } hotel { name, bookingNumber, phone, address { street } } flight { flightNumber, departure, arrival } visaResolution { approved } metadata { processInstances { businessKey, state } } } }"}}');
                } else if(jsonObject.type === 'data') {
-                   var val = jsonObject.payload.data.TravelsUpdated;
+                   var val = jsonObject.payload.data && jsonObject.payload.data.TravelsUpdated;
+                   if (!hasProcess(val)) {
+                       return;
+                   }
+                   if (pendingBooking && matchesBooking(val)) {
+                       // An older query may still be waiting for this trip to be indexed.
+                       ++latestLoad;
+                       pendingBooking = null;
+                       $("#bookingStatus").text("");
+                   }
 
                    var existing = document.getElementById(val.id);
                    if (existing != null) {
@@ -120,6 +132,7 @@
                    }
 
                    appendDataRow(null, val);
+                   initCallbacks();
                }
            };
 
@@ -130,11 +143,32 @@
         }
     });
 
+    function hasProcess(trip) {
+        return trip && trip.metadata && Array.isArray(trip.metadata.processInstances)
+            && trip.metadata.processInstances.length > 0;
+    }
+
+    function matchesBooking(trip) {
+        return trip.metadata.processInstances.some(instance => instance.businessKey === pendingBooking);
+    }
+
     function create(travelRequest) {
-        var key = makeid();
-        $.post("/travels?businessKey=" + key, travelRequest, function () {
-            load();
-        }, "json");
+        const key = makeid();
+        $("#bookingError").text("");
+        $("#productAction, .product-add").prop("disabled", true);
+        $.post("/travels?businessKey=" + key, travelRequest)
+            .done(function () {
+                pendingBooking = key;
+                $("#productModal").modal("hide");
+                $("#bookingStatus").text("Trip " + key + " booked. Waiting for the trip list to update.");
+                load();
+            })
+            .fail(function () {
+                $("#bookingError").text("Could not confirm the booking. Check the trip list before retrying.");
+            })
+            .always(function () {
+                $("#productAction, .product-add").prop("disabled", false);
+            });
     }
 
     function makeid() {
@@ -180,8 +214,14 @@
         }, "json");
     }
 
-    function load() {
-        $("#content").children().remove();
+    function load(retries = 5) {
+        const request = ++latestLoad;
+        function refreshFailed() {
+            if (request === latestLoad) {
+                const message = pendingBooking ? "Trip " + pendingBooking + " booked. " : "";
+                $("#bookingStatus").text(message + "Could not update the trip list. Please refresh.");
+            }
+        }
         var query = "{ \"query\": \"" +
                 "{ Travels { " +
                 "id " +
@@ -198,11 +238,35 @@
             url: graphql,
             data: query,
             success: function (data) {
-                $.each(data.data["Travels"], function (key, val) {
-                    appendDataRow(key, val);
-                });
+                if (request !== latestLoad) {
+                    return;
+                }
+                if (!data || !data.data || !Array.isArray(data.data.Travels) || (data.errors && data.errors.length)) {
+                    refreshFailed();
+                    return;
+                }
+
+                // The process is created before its events reach Data Index. Retry only the query.
+                const trips = data.data.Travels.filter(hasProcess);
+                if (pendingBooking && !trips.some(matchesBooking)) {
+                    if (retries > 0) {
+                        setTimeout(function () {
+                            if (request === latestLoad) {
+                                load(retries - 1);
+                            }
+                        }, 1000);
+                    } else {
+                        refreshFailed();
+                    }
+                    return;
+                }
+                pendingBooking = null;
+                $("#bookingStatus").text("");
+                $("#content").empty();
+                $.each(trips, appendDataRow);
                 initCallbacks();
-            }
+            },
+            error: refreshFailed
         });
     }
 
@@ -276,6 +340,7 @@
             var id = button.data('id');
             var productAction = $("#productAction");
             productAction.unbind();
+            $("#bookingError").text("");
             var modal = $(this);
             modal.find('.modal-title').text("Plan new trip");
             modal.find('#firstName').val("");
@@ -319,7 +384,6 @@
                 var travelRequest = JSON.stringify(\{traveller: traveller, trip: trip\});
 
                 create(travelRequest);
-                $('#productModal').modal('toggle');
             });
 
         })
@@ -507,6 +571,7 @@
 
                         </div>
                         <div class="modal-footer">
+                            <p id="bookingError" class="text-danger" role="alert"></p>
                             <button type="button" class="btn btn-default"
                                     data-dismiss="modal">Cancel
                             </button>
