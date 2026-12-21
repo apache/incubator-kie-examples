@@ -22,11 +22,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
 
 import org.acme.travel.Traveller;
 import org.junit.jupiter.api.AfterEach;
@@ -42,15 +46,14 @@ import org.springframework.test.context.ContextConfiguration;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.cloudevents.core.builder.CloudEventBuilder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 @SpringBootTest(classes = KogitoKafkaQuickstartSpringbootApplication.class)
 @ContextConfiguration(initializers = KafkaSpringBootTestResource.class)
@@ -67,36 +70,37 @@ public class MessagingIT {
     private KafkaTestClient kafkaClient;
 
     @Test
-    public void testProcess() throws InterruptedException {
+    public void testProcess() throws InterruptedException, JsonProcessingException {
         objectMapper.configure(JsonParser.Feature.ALLOW_UNQUOTED_FIELD_NAMES, true);
 
-        //number of generated events to test
-        final int count = 3;
-        final CountDownLatch countDownLatch = new CountDownLatch(count);
+        // Keep parsing and assertions on the test thread so JUnit reports the original failure.
+        BlockingQueue<String> messages = new LinkedBlockingQueue<>();
+        kafkaClient.consume(TOPIC_CONSUMER, messages::add);
 
-        kafkaClient.consume(TOPIC_CONSUMER, s -> {
-            LOGGER.info("Received from kafka: {}", s);
-            try {
-                JsonNode event = objectMapper.readValue(s, JsonNode.class);
-                Traveller traveller = objectMapper.readValue(event.get("data").toString(), Traveller.class);
-                assertTrue(traveller.isProcessed());
-                assertTrue(traveller.getFirstName().matches("Name[0-9]+"));
-                assertTrue(traveller.getLastName().matches("LastName[0-9]+"));
-                assertTrue(traveller.getEmail().matches("email[0-9]+"));
-                assertTrue(traveller.getNationality().matches("Nationality[0-9]+"));
-                countDownLatch.countDown();
-            } catch (JsonProcessingException e) {
-                LOGGER.error("Error parsing {}", s, e);
-                fail(e);
-            }
-        });
+        Map<String, Traveller> expected = new HashMap<>();
+        for (int i = 0; i < 3; i++) {
+            Traveller traveller = new Traveller("Name" + i, "LastName" + i, "email" + i, "Nationality" + i);
+            expected.put(traveller.getEmail(), traveller);
+            kafkaClient.produce(generateCloudEvent(traveller), TOPIC_PRODUCER);
+        }
 
-        IntStream.range(0, count)
-                .mapToObj(i -> new Traveller("Name" + i, "LastName" + i, "email" + i, "Nationality" + i))
-                .forEach(traveller -> kafkaClient.produce(generateCloudEvent(traveller), TOPIC_PRODUCER));
-
-        countDownLatch.await(10, TimeUnit.SECONDS);
-        assertEquals(0, countDownLatch.getCount());
+        // A redelivery must not count as a response for another traveller.
+        Set<String> pending = new HashSet<>(expected.keySet());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!pending.isEmpty()) {
+            long remaining = deadline - System.nanoTime();
+            String message = remaining > 0 ? messages.poll(remaining, TimeUnit.NANOSECONDS) : null;
+            assertNotNull(message, () -> "Missing travellers: " + pending);
+            LOGGER.info("Received from kafka: {}", message);
+            Traveller received = objectMapper.treeToValue(objectMapper.readTree(message).required("data").requireNonNull(), Traveller.class);
+            Traveller sent = expected.get(received.getEmail());
+            assertNotNull(sent, () -> "Unexpected traveller: " + received);
+            assertEquals(sent.getFirstName(), received.getFirstName());
+            assertEquals(sent.getLastName(), received.getLastName());
+            assertEquals(sent.getNationality(), received.getNationality());
+            assertTrue(received.isProcessed());
+            pending.remove(received.getEmail());
+        }
     }
 
     private String generateCloudEvent(Traveller traveller) {
