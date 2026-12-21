@@ -213,6 +213,7 @@
         <module>process-usertasks-springboot</module>
         <module>process-usertasks-with-security-oidc-springboot</module>
         <module>process-usertasks-with-security-springboot</module>
+        <module>rules-boot-jar-springboot-example</module>
         <module>rules-legacy-springboot-example</module>
         <module>rules-legacy-scesim-springboot-example</module>
         <module>ruleunit-event-driven-springboot</module>
@@ -259,6 +260,7 @@
         <module>process-usertasks-springboot</module>
         <module>process-usertasks-with-security-oidc-springboot</module>
         <module>process-usertasks-with-security-springboot</module>
+        <module>rules-boot-jar-springboot-example</module>
         <module>ruleunit-springboot-example</module>
       </modules>
     </profile>
