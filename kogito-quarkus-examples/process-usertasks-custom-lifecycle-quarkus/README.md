@@ -12,11 +12,7 @@ This example shows
 
 * working with user tasks
 * four eye principle with user tasks
-
-* In addition this quickstart also shows how to use custom life cycle for user tasks that uses custom life cycle phases compared to those supported by default.
-
-- Start
-- Complete - extended the default one that allows only to complete started tasks
+* a custom lifecycle that requires a task to be started before it can be claimed and completed
 
 <p align="center"><img width=75% height=50% src="docs/images/process.png"></p>
 
@@ -41,13 +37,13 @@ Diagram Properties (top)
 * Second Line Approval (Assignments)
 <p align="center"><img src="docs/images/secondLineApprovalUserTaskAssignments.png"></p>
 
-To learn more about custom lifecycle, look at the following classes:
+[CustomUserTaskLifeCycle](src/main/java/org/acme/travels/usertasks/CustomUserTaskLifeCycle.java)
+defines the transitions. The `start` transition moves an `Active` task to `Started`.
+With a single potential user, the task is also claimed automatically. Otherwise,
+the user must `claim` it. Only a `Reserved` task can be completed.
 
-- `org.acme.travels.config.CustomWorkItemHandlerConfig` - responsible for registering work item handler to deal with user tasks
-- `org.acme.travels.usertasks.CustomHumanTaskLifeCycle` - defines actual the life cycle for user tasks
-- `org.acme.travels.usertasks.Start` - new life cycle phase
-- `org.acme.travels.usertasks.CompleteStartedOnly` - extended Complete life cycle phase to allow only started tasks and reuse all other logic
-
+[ApprovalsProcessTest](src/test/java/org/acme/travels/custom/lifecycle/quarkus/ApprovalsProcessTest.java)
+exercises both paths in `testApprovalProcessViaPhases`.
 
 ## Build and run
 
@@ -184,63 +180,49 @@ curl -X POST -H 'Content-Type:application/json' -H 'Accept:application/json' -d 
 ```sh
 curl -H 'Content-Type:application/json' -H 'Accept:application/json' http://localhost:8080/approvals
 ```
-The approval process consists of two levels. 
 
-### Start first line approval task
+### First line approval
 
-The first line approval task is assigned to the user `manager`.Use the below command to get the tasks assigned to the user `manager`
+List the tasks for `manager` and use the first approval task's ID for `{taskid}` below.
+
 ```sh
-curl -X 'GET' 'http://localhost:8080/usertasks/instance?group=managers&user=manager' -H 'accept: application/json'
+curl 'http://localhost:8080/usertasks/instance?group=managers&user=manager' -H 'accept: application/json'
 ```
 
-1. First step is to transition the first line approval task to status `start`
+Start the task. Since `manager` is the only named potential user, the task
+reaches `Reserved` without a separate claim.
+
 ```sh
 curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=manager' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "start"}'
 ```
-where `{taskid}` is the id of the task instance.
 
-
-2. Second step is to `complete` the first line approval task.
-```sh
-curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=manager' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "complete"}'
-```
-where `{taskid}` is the id of the task instance.
-
-The first line of approval task is completed.
-
-### Start second line approval task
-
-Get the tasks assigned to the user `manager`
-```sh
-curl -X 'GET' 'http://localhost:8080/usertasks/instance?group=managers&user=manager' -H 'accept: application/json'
-```
-The task `secondLineApproval` is also assigned to the user `manager`But if we try to transition the task with user `manager` , error will be returned.
-To maintain compliance of approval process, the same user cannot perform both levels of approval. Therefore, the second line approval must be completed by a different user.
-
-Try with a new user `admin`
-```sh
-curl -X GET 'http://localhost:8080/usertasks/instance?group=managers&user=admin' -H 'accept: application/json'
-```
-
-1. First step is to transition the task to status `start`.
-```sh
-curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=admin' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "start"}'
-```
-where `{taskid}` is of the task instance 
-
-2. Next step is to  `claim` the task.
+Complete the task with the decision in `data.approved`. The process maps this
+boolean to `firstLineApproval`.
 
 ```sh
-curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=admin' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "claim"}'
+curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=manager' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "complete", "data": {"approved": true}}'
 ```
-where `{taskid}` is of the task instance
 
-3. Final step is to `complete` the task.
+### Second line approval
+
+A different manager must make the second decision. List the tasks for `john`
+and replace `{taskid}` with the second approval task's ID.
 
 ```sh
-curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=admin' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "complete"}'
+curl 'http://localhost:8080/usertasks/instance?group=managers&user=john' -H 'accept: application/json'
 ```
-where `{taskid}` is of the task instance
 
-The second line approval has also been completed, marking the end of the approval process.
+This task is assigned to the group. Starting it leaves it in `Started` with no
+owner. Claim it as `john` to move it to `Reserved`.
 
+```sh
+curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=john' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "start"}'
+curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=john' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "claim"}'
+```
+
+Complete the task with the second decision. The process records `false` in
+`secondLineApproval` and ends.
+
+```sh
+curl -X POST 'http://localhost:8080/usertasks/instance/{taskid}/transition?group=managers&user=john' -H 'accept: application/json' -H 'Content-Type: application/json' -d '{"transitionId": "complete", "data": {"approved": false}}'
+```

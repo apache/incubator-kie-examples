@@ -113,44 +113,41 @@ public class ApprovalsProcessTest {
         processInstance.start();
         assertEquals(org.kie.api.runtime.process.ProcessInstance.STATE_ACTIVE, processInstance.status());
 
-        IdentityProvider identity = IdentityProviders.of("admin", Collections.singletonList("managers"));
-        SecurityPolicy policy = SecurityPolicy.of(identity);
+        IdentityProvider manager = IdentityProviders.of("manager", singletonList("managers"));
+        assertThat(processInstance.workItems(SecurityPolicy.of(manager))).hasSize(1);
+        List<UserTaskInstance> firstTasks = userTasks.instances().findByIdentity(manager);
+        assertThat(firstTasks).hasSize(1);
+        UserTaskInstance first = firstTasks.get(0);
+        assertThat(first.getStatus()).isEqualTo(CustomUserTaskLifeCycle.ACTIVE);
 
-        processInstance.workItems(policy);
+        // Starting a task with one potential user claims it automatically.
+        first.transition(CustomUserTaskLifeCycle.START, Map.of(), manager);
+        assertThat(first.getStatus()).isEqualTo(CustomUserTaskLifeCycle.RESERVED);
+        assertThat(first.getActualOwner()).isEqualTo("manager");
+        first.transition(CustomUserTaskLifeCycle.COMPLETE, Map.of("approved", true), manager);
+        assertThat(first.getStatus()).isEqualTo(CustomUserTaskLifeCycle.COMPLETED);
+        assertThat(first.getOutputs()).containsEntry("approved", true);
 
-        List<WorkItem> workItems = processInstance.workItems(policy);
-        assertEquals(1, workItems.size());
+        SecurityPolicy policy = SecurityPolicy.of(IdentityProviders.of("admin", singletonList("mgmt")));
+        assertThat(processInstance.workItems(policy)).isEmpty();
 
-        List<UserTaskInstance> userTaskInstances = userTasks.instances().findByIdentity(identity);
-        assertThat(userTaskInstances).isNotEmpty();
-        userTaskInstances.forEach(ut -> {
-            IdentityProvider userIdentity = IdentityProviders.of("manager", Collections.singletonList("managers"));
-            ut.transition(CustomUserTaskLifeCycle.START, Collections.emptyMap(), userIdentity);
-            assertThat(ut.getStatus()).isEqualTo(CustomUserTaskLifeCycle.RESERVED);
-            ut.setOutput("approved", true);
-            ut.transition(CustomUserTaskLifeCycle.COMPLETE, Collections.emptyMap(), userIdentity);
-        });
+        IdentityProvider john = IdentityProviders.of("john", singletonList("managers"));
+        assertThat(processInstance.workItems(SecurityPolicy.of(john))).hasSize(1);
+        List<UserTaskInstance> secondTasks = userTasks.instances().findByIdentity(john);
+        assertThat(secondTasks).hasSize(1);
+        UserTaskInstance second = secondTasks.get(0);
+        assertThat(second.getStatus()).isEqualTo(CustomUserTaskLifeCycle.ACTIVE);
 
-        policy = SecurityPolicy.of(IdentityProviders.of("admin", singletonList("mgmt")));
-        workItems = processInstance.workItems(policy);
-        assertEquals(0, workItems.size());
-
-        identity = IdentityProviders.of("john", Collections.singletonList("managers"));
-        policy = SecurityPolicy.of(identity);
-
-        workItems = processInstance.workItems(policy);
-        assertEquals(1, workItems.size());
-
-        userTaskInstances = userTasks.instances().findByIdentity(identity);
-        assertThat(userTaskInstances).isNotEmpty();
-        userTaskInstances.forEach(ut -> {
-            IdentityProvider userIdentity = IdentityProviders.of("john", Collections.singletonList("managers"));
-            assertThat(ut.getStatus()).isEqualTo(CustomUserTaskLifeCycle.ACTIVE);
-            ut.transition(CustomUserTaskLifeCycle.START, Collections.emptyMap(), userIdentity);
-            ut.transition(CustomUserTaskLifeCycle.CLAIM, Collections.emptyMap(), userIdentity);
-            ut.setOutput("approved", false);
-            ut.transition(CustomUserTaskLifeCycle.COMPLETE, Collections.emptyMap(), userIdentity);
-        });
+        // The second task is assigned to the group and needs an explicit claim.
+        second.transition(CustomUserTaskLifeCycle.START, Map.of(), john);
+        assertThat(second.getStatus()).isEqualTo(CustomUserTaskLifeCycle.STARTED);
+        assertThat(second.getActualOwner()).isNull();
+        second.transition(CustomUserTaskLifeCycle.CLAIM, Map.of(), john);
+        assertThat(second.getStatus()).isEqualTo(CustomUserTaskLifeCycle.RESERVED);
+        assertThat(second.getActualOwner()).isEqualTo("john");
+        second.transition(CustomUserTaskLifeCycle.COMPLETE, Map.of("approved", false), john);
+        assertThat(second.getStatus()).isEqualTo(CustomUserTaskLifeCycle.COMPLETED);
+        assertThat(second.getOutputs()).containsEntry("approved", false);
 
         assertThat(approvalsProcess.instances().findById(processInstance.id())).isNotPresent();
     }
