@@ -38,18 +38,4 @@ echo "DOCKER_GATEWAY_HOST=172.17.0.1" >> ".env"
 
 echo "Have you compiled the project before with the right profile: ../mvn clean install -DskipTests -Ppostgresql"
 
-SVG_FOLDER=./svg
-
-KOGITO_EXAMPLE_SVG_FOLDER=../target/classes/META-INF/processSVG
-
-mkdir -p $SVG_FOLDER
-
-if [ -d "$KOGITO_EXAMPLE_SVG_FOLDER" ]
-then
-    cp $KOGITO_EXAMPLE_SVG_FOLDER/*.svg $SVG_FOLDER
-else
-    echo "$KOGITO_EXAMPLE_SVG_FOLDER does not exist. Have you compiled the project?"
-    exit 1
-fi
-
 docker compose -f docker-compose-postgresql.yml up
